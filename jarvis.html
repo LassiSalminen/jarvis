@@ -1757,6 +1757,7 @@ async function loadWiki(){
   try{const v=localStorage.getItem('jarvis:raw');if(v)rawLog=JSON.parse(v)}catch(e){}
   try{const v=localStorage.getItem('jarvis:lastcompile');if(v)lastCompile=JSON.parse(v)}catch(e){}
   ptLoad();
+  if(garminData&&wiki.some(w=>w.id===PT_ID)&&ptLinkGarmin())ptSave();
   renderWiki();
   renderPt();
 }
@@ -2058,6 +2059,11 @@ async function loadGarmin(manual){
     if(d&&d.date){garminData=d;garminFetched=Date.now()}
   }catch(e){}
   renderGarmin();
+  if(pt&&wiki.some(w=>w.id===PT_ID)&&ptLinkGarmin()){
+    ptSave();
+    const v=document.getElementById('view-pt');
+    if(v&&v.classList.contains('active'))renderPt();
+  }
 }
 // Kuinka vanhaa data on — synkkauksen leiman mukaan, ei hakuhetken
 function garminAgeText(){
@@ -3106,8 +3112,9 @@ function ptSuggest(ex){
 // Päiviä viimeisimmästä treenistä. Aloittelijalla käyntien loppuminen on se
 // mikä kaataa homman, ei ohjelmointi — siksi tauko täytyy näkyä.
 function ptDaysSinceWorkout(){
-  const l=pt.log[pt.log.length-1];
-  return l?ptDaysBetween(l.date,ptToday()):null;
+  const pvm=pt.log.map(l=>l.date).concat(ptGarminGym().map(a=>a.date)).filter(Boolean).sort();
+  const l=pvm[pvm.length-1];
+  return l?ptDaysBetween(l,ptToday()):null;
 }
 
 /* ===== MUU LIIKUNTA KUIN SALI =====
@@ -3829,7 +3836,7 @@ function ptTodayHtml(){
       <button class="btn" onclick="ptBuildStart()">⊕ KOOTAAN OHJELMA</button>
       <button class="btn ghost" onclick="ptStartFree()">⚡ VAPAA TREENI</button>
     </div>
-    <div class="pt-sub" style="margin-top:10px;font-size:12px">Vapaassa treenissä lisäät liikkeet itse sitä mukaa kun teet niitä — ohjelmaa ei tarvita.</div></div>`;
+    <div class="pt-sub" style="margin-top:10px;font-size:12px">Vapaassa treenissä lisäät liikkeet itse sitä mukaa kun teet niitä — ohjelmaa ei tarvita.</div></div>${ptUnloggedGymHtml()}`;
   const days=pt.program.days||[];
   const suositus=ptRecommendDay()||{idx:0,syy:''};
   const idx=suositus.idx;
@@ -3857,6 +3864,7 @@ function ptTodayHtml(){
       <button class="btn ghost" style="font-size:11px" onclick="ptStartFree()" title="Aloita tyhjästä ja lisää liikkeet itse">⚡ VAPAA</button>
       <button class="btn ghost" style="font-size:11px" onclick="switchPtTab('prog')">OHJELMA</button>
     </div></div>
+  ${ptUnloggedGymHtml()}
   ${ptRestedHtml()}
   <div class="pt-day next"><h4>OHJELMASSA TÄNÄÄN${
     day.groups&&day.groups.length?' · '+esc(day.groups.join(' · ').toUpperCase()):''}</h4><ul>${
@@ -3926,12 +3934,16 @@ function ptBarRow(label,val,target,unit){
 function ptLastCoachHtml(){
   const l=pt.log[pt.log.length-1];
   if(!l||!l.coach)return'';
-  return `<div class="pt-coach"><div class="pt-tag">VALMENTAJAN KOMMENTTI · ${esc(ptFmtDate(l.date))}</div>${esc(l.coach)}</div>`;
+  return `<div class="pt-coach"><div class="pt-tag">VALMENTAJAN KOMMENTTI · ${esc(ptFmtDate(l.date))}</div>${esc(l.coach)}${
+    l.garmin?`<div class="pt-sub" style="margin-top:8px;font-size:12px">${esc(ptGarminLine(l.garmin))}</div>`:''}</div>`;
 }
+// Salipäivät tällä viikolla: loki JA kellon salitreenit, päivinä — sama
+// treeni molemmissa on yksi käynti, ja kirjaamatta jäänyt käynti on silti käynti
 function ptWeekCount(){
-  const now=new Date(),day=(now.getDay()+6)%7;
-  const mon=new Date(now);mon.setDate(now.getDate()-day);mon.setHours(0,0,0,0);
-  return pt.log.filter(l=>new Date(l.date+'T12:00:00')>=mon).length;
+  const mon=ptWeekStart();
+  const paivat=new Set(pt.log.filter(l=>new Date(l.date+'T12:00:00')>=mon).map(l=>l.date));
+  ptGarminGym().filter(a=>new Date(a.date+'T12:00:00')>=mon).forEach(a=>paivat.add(a.date));
+  return paivat.size;
 }
 
 function ptProgHtml(){
@@ -4566,7 +4578,7 @@ function ptStatsHtml(){
   ${ptFoodHistoryHtml()}
   <div class="pt-hero"><div class="pt-tag">TREENIHISTORIA</div>
     ${pt.log.slice(-10).reverse().map(l=>`<div class="pt-row"><span>${esc(ptFmtDate(l.date))} · ${esc(l.dayName||'')}</span>
-      <span class="val">${l.dur?l.dur+' min · ':''}${(l.exercises||[]).reduce((a,e)=>a+(e.sets||[]).length,0)} sarjaa
+      <span class="val">${l.garmin?esc(ptGarminLine(l.garmin))+' · ':(l.dur?l.dur+' min · ':'')}${(l.exercises||[]).reduce((a,e)=>a+(e.sets||[]).length,0)} sarjaa
       <button class="btn ghost" style="font-size:9px;height:22px;padding:0 7px;margin-left:6px" onclick='ptLogToDay(${ptAttr(l.id)})' title="Tee tästä ohjelmapäivä">📋</button>
       <button class="btn ghost" style="font-size:9px;height:22px;padding:0 7px;margin-left:4px" onclick='ptDeleteLog(${ptAttr(l.id)})' title="Poista treeni">✕</button></span></div>`).join('')}
     <div class="pt-sub" style="font-size:12px;color:var(--txt-dim);margin-top:9px">📋 tekee treenistä ohjelmapäivän sellaisenaan. Väärin kirjattu treeni kannattaa poistaa — muuten se jää vääristämään painoehdotuksia.</div>
@@ -4640,7 +4652,7 @@ function ptSetDone(i,j,btn){
   s.done=!s.done;
   const row=btn.closest('.pt-set');if(row)row.classList.toggle('done',s.done);
   ptSaveSession();ptUpdateProgress();
-  if(s.done){sSave();ptStartRest(ptRestFor(ptSession.exercises[i]))}
+  if(s.done){sSave();if(!ptSession.backfill)ptStartRest(ptRestFor(ptSession.exercises[i]))}
 }
 function ptAddSet(i){
   if(!ptSession)return;
@@ -4648,6 +4660,88 @@ function ptAddSet(i){
   sets.push({w:sets.length?sets[sets.length-1].w:'',r:'',done:false});
   ptSaveSession();renderPt();
 }
+/* ===== KELLON SALITREENIT JA TREENILOKI YHTEEN =====
+   Epix mittaa salitreenin keston, kulutuksen ja sykkeen; JARVIS tietää sarjat
+   ja painot. Kumpikaan ei yksin ole koko treeni. Kellon salitreeni liitetään
+   saman päivän lokimerkintään ja luvut KOPIOIDAAN merkintään — Garmin-data
+   säilyy KV:ssä vain 6 päivää, joten pelkkä viittaus katoaisi viikossa.
+   Toiseen suuntaan: kellon salitreeni jota ei ole kirjattu näkyy TÄNÄÄN-
+   näkymässä, ja sarjat voi kirjata jälkikäteen sille päivälle. Ilman tätä
+   viikon laskuri ja "edellisestä" valehtelivat heti kun kirjaus unohtui. */
+function ptGarminGym(){
+  return ptAllActivities().filter(a=>!a.manual&&ptActType(a)==='sali');
+}
+function ptActStartMs(a){
+  if(!a||!a.start)return null;
+  const t=Date.parse(String(a.start).replace(' ','T'));
+  return isFinite(t)?t:null;
+}
+function ptActKey(a){return a.id?String(a.id):(a.date+'|'+(a.durationMin||0))}
+// Kellon salitreeni lokimerkinnälle: sama päivä, ja jos päivässä on useampi,
+// se jonka alkuaika on lähinnä treenin alkua.
+function ptGarminFor(entry,kaytetyt){
+  const ehdokkaat=ptGarminGym().filter(a=>a.date===entry.date&&!(kaytetyt||[]).includes(ptActKey(a)));
+  if(!ehdokkaat.length)return null;
+  if(ehdokkaat.length===1||!entry.started)return ehdokkaat[0];
+  return ehdokkaat.map(a=>({a,d:Math.abs((ptActStartMs(a)||0)-entry.started)})).sort((x,y)=>x.d-y.d)[0].a;
+}
+function ptGarminPick(a){
+  return{key:ptActKey(a),dur:a.durationMin||null,kcal:a.kcal||null,avgHr:a.avgHr||null,maxHr:a.maxHr||null,te:a.te||null};
+}
+// Liitä kellon salitreenit lokiin. Palauttaa true jos jokin merkintä muuttui —
+// silloin kutsuja tallentaa. Ajetaan aina kun Garmin-data saapuu.
+function ptLinkGarmin(){
+  if(!pt||!garminData)return false;
+  let muutos=false;
+  const kaytetyt=pt.log.filter(l=>l.garmin&&l.garmin.key).map(l=>l.garmin.key);
+  pt.log.forEach(l=>{
+    if(l.garmin)return;
+    const a=ptGarminFor(l,kaytetyt);
+    if(!a)return;
+    kaytetyt.push(ptActKey(a));
+    l.garmin=ptGarminPick(a);
+    muutos=true;
+  });
+  return muutos;
+}
+// Kellon salitreenit joille ei ole lokimerkintää eikä ohitusta
+function ptGarminUnlogged(){
+  if(!pt)return[];
+  const kaytetyt=new Set(pt.log.filter(l=>l.garmin&&l.garmin.key).map(l=>l.garmin.key));
+  const ohitetut=new Set(pt.garminSkip||[]);
+  return ptGarminGym().filter(a=>{
+    const k=ptActKey(a);
+    if(kaytetyt.has(k)||ohitetut.has(k))return false;
+    // Vanha linkitys ilman avainta: sama päivä ja kesto riittää
+    return !pt.log.some(l=>l.date===a.date&&l.garmin&&!l.garmin.key&&l.garmin.dur===a.durationMin);
+  }).sort((x,y)=>String(y.date).localeCompare(String(x.date)));
+}
+async function ptSkipGarmin(key){
+  if(!pt.garminSkip)pt.garminSkip=[];
+  if(!pt.garminSkip.includes(key))pt.garminSkip.push(key);
+  pt.garminSkip=pt.garminSkip.slice(-30);
+  await ptSave();renderPt();
+}
+function ptGarminLine(g){
+  if(!g)return'';
+  return '⌚ '+[g.dur&&g.dur+' min',g.kcal&&g.kcal+' kcal',g.avgHr&&('syke '+g.avgHr+(g.maxHr?'/'+g.maxHr:'')),g.te&&('TE '+g.te)].filter(Boolean).join(' · ');
+}
+function ptUnloggedGymHtml(){
+  const lista=ptGarminUnlogged().slice(0,2);
+  if(!lista.length)return'';
+  return lista.map(a=>{
+    const g=ptGarminPick(a);
+    const tanaan=a.date===ptToday();
+    return `<div class="pt-hero" style="border-left-color:var(--gold)"><div class="pt-tag" style="color:var(--gold)">KELLOSSA SALITREENI ILMAN SARJOJA</div>
+      <div class="pt-sub"><b>${tanaan?'Tänään':esc(ptFmtDate(a.date))}</b> · ${esc(ptGarminLine(g).replace('⌚ ',''))}${a.start?' · alkoi '+esc(String(a.start).slice(11,16)):''}</div>
+      <div class="pt-sub" style="margin-top:6px;font-size:12px">Kello mittasi keston ja sykkeen, mutta painot ja sarjat puuttuvat — ilman niitä seuraavan kerran painoehdotus ei tiedä tästä mitään.</div>
+      <div class="learn-btns" style="margin-top:12px">
+        <button class="btn" onclick='ptStartFree(${ptAttr(a.date)},${ptAttr(g.key)})'>✎ KIRJAA SARJAT</button>
+        <button class="btn ghost" style="font-size:11px" onclick='ptSkipGarmin(${ptAttr(g.key)})'>OHITA</button>
+      </div></div>`;
+  }).join('');
+}
+
 /* ===== VAPAA TREENI =====
    Ohjelma on runko, ei käsky. Vetopäivänä voi tehdä mieli mennä laitteelle
    jota ohjelmassa ei ole, ja silloin treenin pitää voida alkaa tyhjästä:
@@ -4655,10 +4749,15 @@ function ptAddSet(i){
    aiemmin tehdyistä liikkeistä, koska nimen pitää täsmätä — painoehdotus ja
    kehityskäyrä seuraavat nimeä, ja "Ylätalja" ja "Ylätalja edestä" olisivat
    kaksi eri liikettä. Sama lisäys toimii myös ohjelmatreenin sisällä. */
-function ptStartFree(){
+function ptStartFree(date,garminKey){
   if(ptSession&&!confirm('Treeni "'+ptSession.dayName+'" on kesken. Aloitetaanko uusi? Kirjatut sarjat menetetään.'))return;
   sClick();
-  ptSession={date:ptToday(),dayName:'Vapaa treeni',free:true,started:Date.now(),note:'',exercises:[]};
+  // Jälkikirjaus: kellon salitreeni menneeltä päivältä saa sarjansa tälle
+  // päivälle, ei tälle päivälle jolloin kirjaus tehdään
+  const pvm=(date&&/^\d{4}-\d\d-\d\d$/.test(date))?date:ptToday();
+  const jalki=pvm!==ptToday();
+  ptSession={date:pvm,dayName:jalki?'Vapaa treeni · '+ptFmtDate(pvm):'Vapaa treeni',free:true,started:Date.now(),note:'',exercises:[],
+    ...(garminKey?{garminKey:String(garminKey)}:{}),...(jalki?{backfill:true}:{})};
   ptSaveSession();switchPtTab('today');
 }
 // Ehdokkaat lisättäväksi: viimeksi tehdyt ensin, sitten ohjelman ja pankin liikkeet
@@ -4835,7 +4934,9 @@ async function ptFinishSession(){
   const note=document.getElementById('ptSessionNote');
   if(note)ptSession.note=note.value;
   const entry={id:'s'+Date.now(),date:ptSession.date,dayName:ptSession.dayName,note:ptSession.note||'',
-    dur:ptElapsedMin(),
+    started:ptSession.started,
+    // Jälkikirjauksessa kulunut aika on kirjaamisaikaa, ei treeniä — kesto tulee kellosta
+    dur:ptSession.backfill?0:ptElapsedMin(),
     exercises:ptSession.exercises.map(ex=>({name:ex.name,
       sets:ex.sets.filter(s=>ptNum(s.w)!=null||ptNum(s.r)!=null).map(s=>({w:ptNum(s.w),r:ptNum(s.r)}))}))
       .filter(ex=>ex.sets.length)};
@@ -4846,7 +4947,12 @@ async function ptFinishSession(){
   const day=((pt.program&&pt.program.days)||[]).find(d=>d.name===ptSession.dayName);
   entry.groups=(day&&day.groups&&day.groups.length)?day.groups.slice():ptGuessGroups(entry.exercises.map(e=>e.name));
   if(ptSession.free){entry.free=true;entry.dayName='Vapaa · '+(entry.groups.length?entry.groups.join(', '):'sali')}
+  // Kellon salitreeni mukaan heti jos se valittiin jälkikirjauksessa;
+  // muuten ptLinkGarmin liittää sen kun data saapuu
+  if(ptSession.garminKey){const a=ptGarminGym().find(x=>ptActKey(x)===ptSession.garminKey);if(a)entry.garmin=ptGarminPick(a)}
   pt.log.push(entry);
+  // Loki pysyy päiväjärjestyksessä: painoehdotus lukee sitä lopusta alkuun
+  if(ptSession.backfill)pt.log.sort((a,b)=>String(a.date).localeCompare(String(b.date)));
   ptSession=null;ptStopRest();ptSaveSession();
   await ptSave();sSave();
   ptTab='today';switchPtTab('today');
@@ -4866,7 +4972,8 @@ Kommentoi juuri päättynyttä treeniä LYHYESTI: 2-3 lausetta. Kehu konkreettis
     const cw=ptCardioWeek();
     const lenkit=cw.length?'\nMuu liikunta tällä viikolla: '+cw.map(x=>
       x.laji+' '+x.kertoja+'× '+x.min+' min'+(x.km?' / '+x.km+' km':'')).join(', '):'';
-    const msg=`Tämän päivän treeni (${entry.dayName}):\n${cur}\n${entry.note?'Fiilis: '+entry.note+'\n':''}${prev?'\nAiemmat treenit:\n'+prev:''}${lenkit}${r.score!=null?'\nGarminin treenivalmius tänään: '+r.score+'/100':''}`;
+    const kello=entry.garmin?'\nKellon mittaus tästä treenistä: '+ptGarminLine(entry.garmin).replace('⌚ ','')+'\n':'';
+    const msg=`Tämän päivän treeni (${entry.dayName}):\n${cur}\n${entry.note?'Fiilis: '+entry.note+'\n':''}${kello}${prev?'\nAiemmat treenit:\n'+prev:''}${lenkit}${r.score!=null?'\nGarminin treenivalmius tänään: '+r.score+'/100':''}`;
     const txt=await askClaude(sys,[{role:'user',content:msg}],400);
     const i=pt.log.findIndex(l=>l.id===entry.id);
     if(i>=0){pt.log[i].coach=txt.trim();await ptSave();if(ptTab==='today')renderPt()}

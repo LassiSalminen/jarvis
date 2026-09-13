@@ -48,6 +48,35 @@ PIN kysytään laitteella ja elää vain localStoragessa — EI koskaan koodiin.
 `WORKER_URL` on koodissa (ei salaisuus).
 
 ## Toiminnot (v8.0)
+- **Kellon salitreenit ja treeniloki yhteen** (`ptLinkGarmin`, `ptGarminGym`,
+  `ptGarminUnlogged`, `ptStartFree(date,key)`): Epix mittaa keston, kulutuksen
+  ja sykkeen, JARVIS tietää sarjat ja painot — kumpikaan ei yksin ole koko
+  treeni. Kellon salitreeni (`strength_training` ym.) liitetään saman päivän
+  lokimerkintään ja luvut **kopioidaan merkintään** (`entry.garmin`), koska
+  Garmin-data säilyy KV:ssä vain 6 päivää ja pelkkä viittaus katoaisi.
+  Jos päivässä on useampi, valitaan alkuajaltaan lähin (`entry.started`).
+  Toiseen suuntaan: kellon salitreeni ilman lokimerkintää näkyy TÄNÄÄN-
+  näkymässä ("KELLOSSA SALITREENI ILMAN SARJOJA") ja ✎ KIRJAA SARJAT avaa
+  vapaan treenin **sille päivälle** (`backfill`: ei lepokelloa, kesto
+  kellosta, loki lajitellaan päiväjärjestykseen koska painoehdotus lukee sitä
+  lopusta). OHITA piilottaa (`pt.garminSkip`).
+  **SALILLA x/3 ja EDELLISESTÄ laskevat nyt myös kellon salitreenit** —
+  kirjaamatta jäänyt käynti on silti käynti, ja aiemmin laskuri valehteli heti
+  kun kirjaus unohtui. Viikon laskuri laskee päiviä, ei merkintöjä, jottei
+  sama treeni molemmissa lähteissä tuplaannu.
+  **Tallennus vain kun wiki on ladattu** (`wiki.some(w=>w.id===PT_ID)`):
+  linkitys ajetaan kun Garmin-data saapuu, ja paikallisesta kopiosta tehty
+  `ptSave` kirjoittaisi muuten palvelimen datan yli.
+  `scripts/garmin_sync.py` lähettää nyt aktiviteeteista myös `id`, `start`,
+  `avgHr`, `maxHr` ja `te` (`act_row`) — vanha data ilman niitä linkittyy
+  päivän ja keston perusteella (`ptActKey`). Vaikuttaa seuraavasta
+  Actions-ajosta alkaen.
+  **Worker** (`cronPt`, `tgKelloSali`): treenimuistutus klo 16 vaikenee jos
+  kello näki salitreenin, vaikka sarjoja ei ole kirjattu — ennen se hoputti
+  vaikka salilla oltiin aamulla. `/tanaan` kertoo kellon mittauksen ja
+  puuttuvat sarjat, ja botin konteksti listaa kellon salitreenit joilla ei
+  ole lokimerkintää. Todennettu oikealla KV-datalla (13.9. kellossa 53 min
+  salitreeni ilman sarjoja → muistutus vaikeni, sovellus tarjosi kirjausta).
 - **Botin ruokakirjaus: yksi arviointipolku** (`tgRuokaArvio`, `tgKirjaaRuoat`,
   `tgRuokaViite`, `tgLouhi`): KV:n datasta näkyi että KAIKKI Telegram-kirjaukset
   tulivat vapaasta tekstistä (`src: telegram-louhinta`), eivät `/ruoka`-komennolla

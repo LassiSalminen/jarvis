@@ -185,6 +185,28 @@ def main():
                 result = d
         return result
 
+    def act_row(a):
+        """Yksi suoritus tiiviina. Sama muoto tanaan ja historiassa.
+        Alkuaika, syke ja harjoitusvaikutus ovat mukana, jotta sovellus voi
+        liittaa kellon salitreenin JARVIKSEEN kirjattuun treeniin (sarjat ja
+        painot tulevat sovelluksesta, kesto/kulutus/syke kellosta) ja
+        tunnistaa salitreenin jota ei ole kirjattu lainkaan."""
+        def r(v, d=0):
+            return round(v, d) if isinstance(v, (int, float)) else None
+        te = a.get("aerobicTrainingEffect")
+        return {
+            "id": a.get("activityId"),
+            "type": (a.get("activityType") or {}).get("typeKey"),
+            "name": a.get("activityName"),
+            "start": (a.get("startTimeLocal") or "")[:16] or None,   # "2026-09-13 13:05"
+            "durationMin": round((a.get("duration") or 0) / 60),
+            "distanceKm": round((a.get("distance") or 0) / 1000, 1) if a.get("distance") else None,
+            "kcal": round(a.get("calories")) if a.get("calories") else None,
+            "avgHr": r(a.get("averageHR")),
+            "maxHr": r(a.get("maxHR")),
+            "te": r(te, 1) if te else None,
+        }
+
     def history():
         """Edellisten 6 paivan tiivistelmat - 'miten viime paivat meni' -kysymyksiin."""
         days = []
@@ -218,16 +240,7 @@ def main():
             try:
                 acts = g.get_activities_by_date(d, d) or []
                 if acts:
-                    row["activities"] = [
-                        {
-                            "type": (a.get("activityType") or {}).get("typeKey"),
-                            "name": a.get("activityName"),
-                            "durationMin": round((a.get("duration") or 0) / 60),
-                            "distanceKm": round((a.get("distance") or 0) / 1000, 1) if a.get("distance") else None,
-                            "kcal": round(a.get("calories")) if a.get("calories") else None,
-                        }
-                        for a in acts[:4]
-                    ]
+                    row["activities"] = [act_row(a) for a in acts[:4]]
             except Exception:
                 pass
             days.append(row)
@@ -235,16 +248,7 @@ def main():
 
     def activities_today():
         acts = g.get_activities_by_date(cdate, cdate) or []
-        return [
-            {
-                "type": (a.get("activityType") or {}).get("typeKey"),
-                "name": a.get("activityName"),
-                "durationMin": round((a.get("duration") or 0) / 60),
-                "distanceKm": round((a.get("distance") or 0) / 1000, 1) if a.get("distance") else None,
-                "kcal": round(a.get("calories")) if a.get("calories") else None,
-            }
-            for a in acts[:4]
-        ] or None
+        return [act_row(a) for a in acts[:4]] or None
 
     safe("stats", stats)
     safe("sleep", sleep)
