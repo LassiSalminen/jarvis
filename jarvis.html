@@ -1170,7 +1170,7 @@ main{flex:1;display:grid;grid-template-columns:220px 1fr 220px;gap:12px;padding:
 
 <script>
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js');
-const VERSION="7.9";
+const VERSION="8.0";
 const BUILD=new Date().toLocaleDateString('fi-FI',{day:'numeric',month:'numeric',year:'numeric'});
 
 /* ===== PERSOONAMOODIT ===== */
@@ -1348,7 +1348,7 @@ function telegramRaportti(d){
    se näkynyt mistään: PIN-portti vastaa tuntemattomaan reittiin 401:llä, joka
    näyttää samalta kuin väärä PIN. Versioreitti on portin ulkopuolella, joten
    tämä toimii silloinkin kun mikään muu ei. */
-const WORKER_MIN='7.7';
+const WORKER_MIN='8.0';
 async function workerVersio(){
   try{
     const r=await fetch(WORKER_URL+'/api/version');
@@ -2999,7 +2999,9 @@ function switchPtTab(tab){
 function ptNextDayIdx(){
   const days=pt.program&&pt.program.days||[];
   if(!days.length)return 0;
-  const last=pt.log[pt.log.length-1];
+  // Vapaa treeni ei siirrä kiertoa: se ei ole mikään ohjelman päivä
+  let last=null;
+  for(let i=pt.log.length-1;i>=0;i--){if(!pt.log[i].free){last=pt.log[i];break}}
   if(!last)return 0;
   const li=days.findIndex(d=>d.name===last.dayName);
   return li<0?0:(li+1)%days.length;
@@ -3018,7 +3020,8 @@ function ptGroupRest(){
   pt.log.forEach(l=>{
     const day=days.find(d=>d.name===l.dayName);
     const paivia=ptDaysBetween(l.date,ptToday());
-    ((day&&day.groups)||[]).forEach(g=>{
+    // Merkinnän omat ryhmät voittavat: vapaalla treenillä ei ole ohjelmapäivää
+    ((Array.isArray(l.groups)&&l.groups.length)?l.groups:((day&&day.groups)||[])).forEach(g=>{
       if(rest[g]==null||paivia<rest[g])rest[g]=paivia;
     });
   });
@@ -3039,7 +3042,9 @@ function ptRecommendDay(){
   let paras=kierto,parasLepo=kLepo;
   days.forEach((_,i)=>{const l=lepo(i);if(l>parasLepo){paras=i;parasLepo=l}});
   if(paras===kierto)return{idx:kierto,syy:''};
-  const gs=(days[kierto].groups||[]).join(', ');
+  // Vain ne ryhmät jotka oikeasti olivat kuormituksessa — koko päivän lista
+  // väittäisi että hauis oli tänään töissä vaikka vain selkä oli
+  const gs=(days[kierto].groups||[]).filter(g=>rest[g]!=null&&rest[g]<2).join(', ')||(days[kierto].groups||[]).join(', ');
   return{idx:paras,syy:`Kierrossa olisi "${days[kierto].name}", mutta ${gs} oli kuormituksessa ${
     kLepo===0?'tänään':(kLepo===1?'eilen':kLepo+' päivää sitten')}. `
     +`"${days[paras].name}" on levännyt pidempään, joten se tuottaa tänään enemmän.`};
@@ -3549,11 +3554,22 @@ function ptBuildSys(){
     b.focus&&('Erityinen kehityskohde: '+b.focus+'. Varaa tälle omaa työtä ohjelmassa, ei vain sivutuotteena.'),
     b.kommentit&&b.kommentit.length&&('Lassin aiempi palaute tästä ohjelmasta, ota kaikki huomioon:\n- '+b.kommentit.join('\n- '))
   ].filter(Boolean).join('\n');
+  /* Mitä Lassi oikeasti tekee: ilman tätä uusi ohjelma ei tiennyt mitään
+     tehdyistä treeneistä, ja vapaissa treeneissä valitut liikkeet — ne joista
+     hän itse pitää — jäivät pois. Nimet täsmälleen, koska painohistoria
+     seuraa nimeä. */
+  const loki=pt.log.slice(-8).reverse().map(l=>ptFmtDate(l.date)+' '+(l.free?'VAPAA TREENI (Lassin oma valinta)':l.dayName)+': '+
+    (l.exercises||[]).map(e=>{const ws=(e.sets||[]).map(s=>ptNum(s.w)).filter(w=>w!=null);
+      return e.name+(ws.length?' '+Math.max(...ws)+' kg':'')+' ×'+(e.sets||[]).length}).join(', ')).join('\n');
+  const lokiTeksti=loki?`
+MITÄ LASSI ON OIKEASTI TEHNYT SALILLA (uusin ensin):
+${loki}
+Käytä tätä: liikkeet joita hän tekee toistuvasti — erityisesti vapaissa treeneissä, jotka hän on valinnut itse — kuuluvat ohjelmaan TÄSMÄLLEEN samalla nimellä, koska painohistoria ja ehdotukset seuraavat nimeä. Ohjelman liikkeet joita hän ei ole tehnyt kertaakaan voi korvata. Painot kertovat tason: älä ehdota aloituspainoja jotka ovat selvästi alle sen mitä hän jo tekee.`:'';
   return `Olet kokenut suomalainen voimavalmentaja. Kokoat kuntosaliohjelmaa YHDESSÄ Lassin kanssa: ehdotat, hän kommentoi, sinä korjaat.
 Lähtötiedot: ${days} salitreeniä viikossa. ${paivaTeksti} Taso: aloittelija, joka aloitti käytännössä nollasta.${p.weight?' Paino '+p.weight+' kg.':''}
 ${JAKO[b.split]||JAKO.oma}
 ${KALUSTO[b.gear]||KALUSTO.sekaisin}
-${rajoitteet}${car.teksti}
+${rajoitteet}${car.teksti}${lokiTeksti}
 Palauta VAIN JSON, ei muuta tekstiä:
 {"reply":"<2-4 lausetta: mitä teit ja miksi, ja mitä muutit jos sait palautetta. Puhu Lassille suoraan.>","program":{"name":"ohjelman nimi","idea":"1-2 lausetta","weekIdea":"1-2 lausetta viikkorytmistä","progression":"2-3 lausetta painojen nostamisesta","days":[{"name":"A · Rinta, olkapäät, ojentajat","groups":["rinta","olkapäät","ojentajat"],"exercises":[{"name":"Penkkipunnerrus laitteessa","sets":3,"reps":"8-10","rest":150,"start":"kevyt paino, tekniikka edellä","note":"lyhyt vinkki"}]}],"cardio":${car.maara?'[{"name":"Kävely","times":2,"minutes":45,"effort":"rauhallinen","note":"salin välipäivinä"}]':'[]'}}}
 Säännöt:
@@ -3766,7 +3782,7 @@ function ptBuildHtml(){
         <button class="btn ghost" onclick="ptBuildSet('vaihe','esitiedot')">← MUOKKAA ESITIETOJA</button>
         <button class="btn ghost" onclick="ptBuildCancel()">PERUUTA</button>
       </div></div>`;
-  return `<div class="pt-hero"><div class="pt-tag">EHDOTUS${b.kommentit.length?' · KIERROS '+(b.kommentit.length+1):''}</div>
+  return `<div class="pt-hero"><div class="pt-tag">${b.opi&&b.kommentit.length<=1?'PÄIVITETTY TREENIESI MUKAAN':'EHDOTUS'+(b.kommentit.length?' · KIERROS '+(b.kommentit.length+1):'')}</div>
     <h2>${esc(d.name)}</h2>
     ${b.reply?`<div class="pt-sub">${esc(b.reply)}</div>`:''}
     ${b.busy?`<div class="pt-hint" style="margin-top:11px"><b>KORJAAN…</b>Hetki, muokkaan ohjelmaa palautteesi mukaan.</div>`:''}
@@ -3811,7 +3827,9 @@ function ptTodayHtml(){
     <div class="pt-sub">Teen sinulle kuntosaliohjelman: 3 kertaa viikossa, perusliikkeet, aloitus rauhassa tekniikka edellä. Sen jälkeen kirjaat sarjat tästä näkymästä ja ${esc(AI.name)} ehdottaa seuraavat painot automaattisesti edellisen kerran perusteella.</div>
     <div class="learn-btns" style="margin-top:14px">
       <button class="btn" onclick="ptBuildStart()">⊕ KOOTAAN OHJELMA</button>
-    </div></div>`;
+      <button class="btn ghost" onclick="ptStartFree()">⚡ VAPAA TREENI</button>
+    </div>
+    <div class="pt-sub" style="margin-top:10px;font-size:12px">Vapaassa treenissä lisäät liikkeet itse sitä mukaa kun teet niitä — ohjelmaa ei tarvita.</div></div>`;
   const days=pt.program.days||[];
   const suositus=ptRecommendDay()||{idx:0,syy:''};
   const idx=suositus.idx;
@@ -3836,6 +3854,7 @@ function ptTodayHtml(){
     ${suositus.syy?`<div class="pt-hint" style="margin-top:12px"><b>MIKSI TÄMÄ</b>${esc(suositus.syy)}</div>`:''}
     <div class="learn-btns" style="margin-top:14px">
       <button class="btn" onclick="ptStartSession(${idx})">▶ ALOITA TREENI</button>
+      <button class="btn ghost" style="font-size:11px" onclick="ptStartFree()" title="Aloita tyhjästä ja lisää liikkeet itse">⚡ VAPAA</button>
       <button class="btn ghost" style="font-size:11px" onclick="switchPtTab('prog')">OHJELMA</button>
     </div></div>
   ${ptRestedHtml()}
@@ -3848,7 +3867,8 @@ function ptTodayHtml(){
     ${ptBarRow('Energia',f.kcal,t.kcal,'kcal')}
     ${ptBarRow('Proteiini',f.protein,t.protein,'g')}
     <div class="learn-btns" style="margin-top:12px"><button class="btn ghost" style="font-size:11px" onclick="switchPtTab('food')">KIRJAA SYÖMISET</button></div></div>`:''}
-  ${ptLastCoachHtml()}`;
+  ${ptLastCoachHtml()}
+  ${ptFreeHintHtml()}`;
 }
 /* Mikä on levännyt ja mikä ei. Tämä on se tieto jonka perusteella päivän
    valinta tehdään, joten se kannattaa näyttää eikä vain käyttää piilossa. */
@@ -3928,7 +3948,8 @@ function ptProgHtml(){
   </div>`).join('')}
   ${ptCardioPlanHtml()}
   ${p.progression?`<div class="pt-coach"><div class="pt-tag">PROGRESSIO</div>${esc(p.progression)}</div>`:''}
-  <div class="learn-btns"><button class="btn ghost" style="font-size:11px" onclick="ptBuildStart()">⟳ UUSI OHJELMA</button></div>`;
+  <div class="learn-btns"><button class="btn ghost" style="font-size:11px" onclick="ptBuildStart()">⟳ UUSI OHJELMA</button>${
+    pt.log.length?`<button class="btn ghost" style="font-size:11px" onclick="ptBuildFromLog()" title="Valmentaja muokkaa ohjelmaa sen mukaan mitä olet oikeasti tehnyt">⟳ PÄIVITÄ TREENIEN MUKAAN</button>`:''}</div>`;
 }
 /* Välipäivien liikunta ohjelmanäkymässä: suunniteltu määrä ja mitä siitä on
    tällä viikolla toteutunut. Toteuma tulee Garminista, joten rivi kertoo
@@ -4090,7 +4111,7 @@ function ptSessionHtml(){
       <span class="l">LEPO</span><span class="t" id="ptTimerT">0:00</span>
       <button class="btn ghost" style="height:30px;padding:0 12px" onclick="ptStopRest()">OHITA</button></div>
     ${s.exercises.map((ex,i)=>`<div class="pt-ex${ptExDone(ex)?' done':(i===act?' active':'')}" id="ptEx${i}">
-      <div class="pt-ex-head"><span class="pt-ex-name">${esc(ex.name)}</span><span class="pt-ex-scheme">${esc(ex.scheme||'')}</span></div>
+      <div class="pt-ex-head"><span class="pt-ex-name">${esc(ex.name)}</span><span class="pt-ex-scheme">${esc(ex.scheme||'')} <button class="btn ghost" style="font-size:9px;height:22px;padding:0 7px;margin-left:4px;vertical-align:middle" onclick="ptRemoveExercise(${i})" title="Poista liike tästä treenistä">✕</button></span></div>
       <div class="pt-ex-idx">LIIKE ${i+1} / ${s.exercises.length} · LEPO ${Math.round(ptRestFor(ex)/30)*0.5} MIN${ptExLinks(ex.name)}</div>
       ${ptTechHtml(ex.name)}
       <div class="pt-sets" style="margin-top:11px">${ex.sets.map((st,j)=>`<div class="pt-set${st.done?' done':''}">
@@ -4103,6 +4124,11 @@ function ptSessionHtml(){
       ${ex.hint?`<div class="pt-hint"><b>VIIMEKSI</b>${esc(ex.hint)}</div>`:''}
       <div class="learn-btns" style="margin-top:11px"><button class="btn ghost" style="height:32px" onclick="ptAddSet(${i})">+ SARJA</button></div>
     </div>`).join('')}
+    <div class="pt-hero"><div class="pt-tag">${s.free?'LISÄÄ LIIKE':'LISÄÄ LIIKE OHJELMAN ULKOPUOLELTA'}</div>
+      ${s.free&&!s.exercises.length?`<div class="pt-sub" style="margin-bottom:9px">Kirjoita tai valitse liike. Aiemmin tekemäsi liikkeet ovat listalla ensin, ja niille tulee painoehdotus edellisen kerran mukaan.</div>`:''}
+      <div style="display:flex;gap:8px;align-items:stretch"><input type="text" class="pt-input" id="ptFreeName" placeholder="esim. Ylätalja edestä" autocomplete="off" oninput="ptFreeFilter(this.value)" onkeydown="if(event.key==='Enter'){event.preventDefault();ptAddExercise(this.value)}" style="flex:1;width:auto;min-width:0">
+        <button class="btn" style="height:auto;white-space:nowrap" onclick="ptAddExercise(document.getElementById('ptFreeName').value)">⊕ LISÄÄ</button></div>
+      <div class="pt-chips" id="ptFreeSug" style="margin-top:9px">${ptFreeSugHtml('')}</div></div>
     <textarea class="pt-input" id="ptSessionNote" rows="2" placeholder="Fiilis, kipeät kohdat, muuta huomioitavaa…">${esc(s.note||'')}</textarea>
     <div class="learn-btns"><button class="btn" onclick="ptFinishSession()">✓ TALLENNA TREENI</button>
       <button class="btn ghost" onclick="ptCancelSession()">HYLKÄÄ</button></div>`;
@@ -4541,8 +4567,9 @@ function ptStatsHtml(){
   <div class="pt-hero"><div class="pt-tag">TREENIHISTORIA</div>
     ${pt.log.slice(-10).reverse().map(l=>`<div class="pt-row"><span>${esc(ptFmtDate(l.date))} · ${esc(l.dayName||'')}</span>
       <span class="val">${l.dur?l.dur+' min · ':''}${(l.exercises||[]).reduce((a,e)=>a+(e.sets||[]).length,0)} sarjaa
-      <button class="btn ghost" style="font-size:9px;height:22px;padding:0 7px;margin-left:6px" onclick='ptDeleteLog(${ptAttr(l.id)})' title="Poista treeni">✕</button></span></div>`).join('')}
-    <div class="pt-sub" style="font-size:12px;color:var(--txt-dim);margin-top:9px">Väärin kirjattu treeni kannattaa poistaa — muuten se jää vääristämään painoehdotuksia.</div>
+      <button class="btn ghost" style="font-size:9px;height:22px;padding:0 7px;margin-left:6px" onclick='ptLogToDay(${ptAttr(l.id)})' title="Tee tästä ohjelmapäivä">📋</button>
+      <button class="btn ghost" style="font-size:9px;height:22px;padding:0 7px;margin-left:4px" onclick='ptDeleteLog(${ptAttr(l.id)})' title="Poista treeni">✕</button></span></div>`).join('')}
+    <div class="pt-sub" style="font-size:12px;color:var(--txt-dim);margin-top:9px">📋 tekee treenistä ohjelmapäivän sellaisenaan. Väärin kirjattu treeni kannattaa poistaa — muuten se jää vääristämään painoehdotuksia.</div>
   </div>`;
 }
 
@@ -4621,6 +4648,148 @@ function ptAddSet(i){
   sets.push({w:sets.length?sets[sets.length-1].w:'',r:'',done:false});
   ptSaveSession();renderPt();
 }
+/* ===== VAPAA TREENI =====
+   Ohjelma on runko, ei käsky. Vetopäivänä voi tehdä mieli mennä laitteelle
+   jota ohjelmassa ei ole, ja silloin treenin pitää voida alkaa tyhjästä:
+   liikkeet lisätään sitä mukaa kun ne tehdään. Ehdokkaat tulevat ensin
+   aiemmin tehdyistä liikkeistä, koska nimen pitää täsmätä — painoehdotus ja
+   kehityskäyrä seuraavat nimeä, ja "Ylätalja" ja "Ylätalja edestä" olisivat
+   kaksi eri liikettä. Sama lisäys toimii myös ohjelmatreenin sisällä. */
+function ptStartFree(){
+  if(ptSession&&!confirm('Treeni "'+ptSession.dayName+'" on kesken. Aloitetaanko uusi? Kirjatut sarjat menetetään.'))return;
+  sClick();
+  ptSession={date:ptToday(),dayName:'Vapaa treeni',free:true,started:Date.now(),note:'',exercises:[]};
+  ptSaveSession();switchPtTab('today');
+}
+// Ehdokkaat lisättäväksi: viimeksi tehdyt ensin, sitten ohjelman ja pankin liikkeet
+function ptExerciseCandidates(){
+  const seen=new Set(),out=[];
+  const add=n=>{const k=String(n||'').trim();if(k&&!seen.has(k.toLowerCase())){seen.add(k.toLowerCase());out.push(k)}};
+  for(let i=pt.log.length-1;i>=0;i--)(pt.log[i].exercises||[]).forEach(e=>add(e.name));
+  ((pt.program&&pt.program.days)||[]).forEach(d=>(d.exercises||[]).forEach(e=>add(e.name)));
+  Object.values(PT_PANKKI).forEach(l=>l.forEach(([n])=>add(n)));
+  return out;
+}
+function ptFreeSugHtml(haku){
+  if(!ptSession)return'';
+  const q=String(haku||'').trim().toLowerCase();
+  const mukana=new Set(ptSession.exercises.map(e=>e.name.toLowerCase()));
+  const osumat=ptExerciseCandidates().filter(n=>!mukana.has(n.toLowerCase())&&(!q||n.toLowerCase().includes(q))).slice(0,8);
+  if(osumat.length)return osumat.map(n=>`<button onclick='ptAddExercise(${ptAttr(n)})'>${esc(n)}</button>`).join('');
+  return q?`<span class="pt-sub" style="font-size:12px">Uusi liike — paina ⊕ LISÄÄ, niin se tulee listalle tällä nimellä.</span>`:'';
+}
+function ptFreeFilter(v){const el=document.getElementById('ptFreeSug');if(el)el.innerHTML=ptFreeSugHtml(v)}
+function ptAddExercise(name){
+  if(!ptSession)return;
+  const n=String(name||'').trim().slice(0,60);
+  if(!n){toast('Kirjoita liikkeen nimi');return}
+  if(ptSession.exercises.some(e=>e.name.toLowerCase()===n.toLowerCase())){toast(n+' on jo listalla');return}
+  // Ohjelman oma määritys jos liike löytyy sieltä, muuten aloittelijan oletus
+  let ex=null;
+  ((pt.program&&pt.program.days)||[]).forEach(d=>(d.exercises||[]).forEach(e=>{if(!ex&&e.name.toLowerCase()===n.toLowerCase())ex=e}));
+  ex=ex||{name:n,sets:3,reps:'8-12'};
+  const s=ptSuggest(ex);
+  ptSession.exercises.push({name:ex.name||n,scheme:(ex.sets||3)+' × '+(ex.reps||'8-12'),hint:s.hint,rest:ptRestFor(ex),
+    sets:Array.from({length:ex.sets||3},()=>({w:s.w===''?'':String(s.w),r:'',done:false}))});
+  sClick();ptSaveSession();renderPt();
+  const el=document.getElementById('ptEx'+(ptSession.exercises.length-1));
+  if(el)el.scrollIntoView({behavior:'smooth',block:'start'});
+}
+function ptRemoveExercise(i){
+  if(!ptSession)return;
+  const ex=ptSession.exercises[i];if(!ex)return;
+  if(ex.sets.some(s=>s.done)&&!confirm('Poistetaanko '+ex.name+'? Kuitatut sarjat menetetään.'))return;
+  ptSession.exercises.splice(i,1);
+  ptSaveSession();renderPt();
+}
+/* Lihasryhmät liikkeen nimestä. Vapaalla treenillä ei ole ohjelmapäivää joka
+   kertoisi ryhmät, mutta palautumislaskenta tarvitsee ne — muuten eilinen
+   vapaa selkätreeni näyttäisi siltä kuin selkä olisi levännyt viikon.
+   Järjestys ratkaisee: "punnerrus" on rintaa vain jos se ei ole pysty- tai
+   ojentajapunnerrus. */
+function ptGuessGroups(names){
+  const g=new Set();
+  (Array.isArray(names)?names:[names]).forEach(n=>{
+    const s=String(n||'').toLowerCase();
+    const olka=/pysty|olkap|sivunosto|vipunosto|face ?pull|lateral/.test(s);
+    const ojen=/ojentaj|ranskalai|dippi|pushdown|triceps/.test(s);
+    if(olka)g.add('olkapäät');
+    if(ojen)g.add('ojentajat');
+    if(/penkki|ristikkä|rinta|fly|dippi/.test(s)||(/punnerrus/.test(s)&&!olka&&!ojen))g.add('rinta');
+    if(/ylätalja|alatalja|yläveto|alaveto|vetolaite|kulmaveto|soutu|leuanveto|pulldown|maastaveto/.test(s)||(/selkä/.test(s)&&!/alaselk/.test(s)))g.add('selkä');
+    if(/hauis|scott|curl/.test(s))g.add('hauis');
+    if(/kyykky|prässi|reiden|askel|pohje|lunge|hack|jalk|maastaveto/.test(s))g.add('jalat');
+    if(/lantion|hip ?thrust|pakara|lonkannosto/.test(s))g.add('pakarat');
+    if(/selänojenn|alaselk|hyperext|good ?morning|maastaveto/.test(s))g.add('alaselkä');
+    if(/vatsa|lankku|crunch|keskivartalo|core/.test(s))g.add('keskivartalo');
+  });
+  return [...g];
+}
+/* ---- Tehdystä treenistä ohjelmapäivä ----
+   Kun vapaa treeni tuntui hyvältä, siitä tehdään ohjelmapäivä sellaisenaan:
+   sarjamäärä on se mitä tehtiin, toistohaarukka se mihin päästiin. Ei
+   mallikutsua — Lassi tietää itse mitä teki, eikä sitä tarvitse arvata. */
+async function ptLogToDay(id){
+  const l=pt.log.find(x=>x.id===id);
+  if(!l||!(l.exercises||[]).length)return;
+  if(!pt.program)pt.program={name:'Oma ohjelma',idea:'Koottu omista treeneistä.',progression:'',weekIdea:'',days:[],cardio:[]};
+  const days=pt.program.days||(pt.program.days=[]);
+  const groups=(l.groups&&l.groups.length)?l.groups:ptGuessGroups(l.exercises.map(e=>e.name));
+  const vanhat=days.flatMap(d=>d.exercises||[]);
+  const exercises=l.exercises.map(e=>{
+    const reps=(e.sets||[]).map(s=>ptNum(s.r)).filter(r=>r!=null&&r>0);
+    const lo=reps.length?Math.min(...reps):8,hi=reps.length?Math.max(...reps):12;
+    const vanha=vanhat.find(x=>x.name===e.name);
+    return{name:e.name,sets:Math.min(6,Math.max(1,(e.sets||[]).length||3)),
+      reps:(lo>=8&&hi<=12)?'8-12':(lo===hi?String(lo):lo+'-'+hi),
+      rest:vanha?vanha.rest:ptRestFor(e),start:'',note:vanha?(vanha.note||''):''};
+  });
+  const valinta=prompt('Mihin ohjelmapäivään tämä treeni tallennetaan?\n\n0) Uutena päivänä\n'+
+    days.map((d,i)=>(i+1)+') '+d.name).join('\n')+'\n\nNumero:','0');
+  if(valinta===null)return;
+  const i=parseInt(valinta,10);
+  if(!isFinite(i)||i<0||i>days.length){toast('Anna numero 0–'+days.length);return}
+  const ryhmat=groups.length?groups.map((x,k)=>k?x:x.charAt(0).toUpperCase()+x.slice(1)).join(', '):'Oma';
+  const nimiOletus=i>0?days[i-1].name:(String.fromCharCode(65+days.length)+' · '+ryhmat);
+  const nimi=prompt('Päivän nimi:',nimiOletus);
+  if(nimi===null)return;
+  const day={name:(nimi.trim()||nimiOletus).slice(0,60),groups,exercises};
+  if(i>0)days[i-1]=day;else days.push(day);
+  await ptSave();sSave();
+  toast(i>0?'Ohjelmapäivä korvattu: '+day.name:'Uusi ohjelmapäivä: '+day.name);
+  ptTab='prog';switchPtTab('prog');
+}
+/* ---- Ohjelma oppii treeneistä ----
+   Malli saa nykyisen ohjelman ja treenilokin ja muokkaa ohjelmaa sen mukaan
+   mitä Lassi oikeasti tekee. Kulkee saman kokoamisnäkymän läpi kuin uusi
+   ohjelma: ehdotus, kommentit, hyväksyntä — ja jos malli ei vastaa, nykyinen
+   ohjelma jää luonnokseksi ennalleen eikä mitään katoa. */
+function ptBuildFromLog(){
+  if(!pt.program){ptBuildStart();return}
+  if(ptBuild&&ptBuild.draft&&!confirm('Kesken oleva ohjelmaluonnos korvataan. Jatketaanko?'))return;
+  const p=pt.profile||{};
+  ptBuild={vaihe:'luonnos',paivat:p.gymDayNames||[],split:p.split||'',gear:p.gear||'sekaisin',
+    avoid:p.avoid||'',focus:p.focus||'',splitOma:p.splitOma||'',
+    kommentit:[],draft:JSON.parse(JSON.stringify(pt.program)),reply:'',busy:false,virhe:'',opi:true};
+  ptBuildSave();ptTab='prog';switchPtTab('prog');
+  ptBuildRun('Päivitä ohjelma sen mukaan mitä olen oikeasti tehnyt salilla viime aikoina (treeniloki). '+
+    'Säilytä se mikä toimii, tuo mukaan liikkeet joita olen tehnyt vapaissa treeneissä, ja korvaa ne joita en tee. '+
+    'Kerro mitä muutit ja miksi.');
+}
+// Viimeisimmän vapaan treenin jälkeen: mitä sillä tehdään
+function ptFreeHintHtml(){
+  const l=pt.log[pt.log.length-1];
+  if(!l||!l.free||l.hintOff)return'';
+  return `<div class="pt-hero"><div class="pt-tag">VAPAA TREENI · ${esc(ptFmtDate(l.date))}</div>
+    <div class="pt-sub">Teit oman treenin ohjelman ulkopuolelta. Jos se tuntui hyvältä, siitä voi tehdä ohjelmapäivän sellaisenaan — tai antaa valmentajan päivittää koko ohjelman sen mukaan mitä oikeasti teet.</div>
+    <div class="learn-btns" style="margin-top:12px">
+      <button class="btn" onclick='ptLogToDay(${ptAttr(l.id)})'>📋 OHJELMAPÄIVÄKSI</button>
+      <button class="btn ghost" style="font-size:11px" onclick="ptBuildFromLog()" title="Valmentaja muokkaa ohjelmaa sen mukaan mitä olet oikeasti tehnyt">⟳ PÄIVITÄ OHJELMA</button>
+      <button class="btn ghost" style="font-size:11px" onclick="ptFreeHintOff()">EI NYT</button>
+    </div></div>`;
+}
+async function ptFreeHintOff(){const l=pt.log[pt.log.length-1];if(l){l.hintOff=true;await ptSave();renderPt()}}
+
 /* ---- Lepokello ----
    Kello laskee päättymishetkestä eikä tikeistä: salilla puhelin menee taskuun,
    näyttö sammuu ja selain hyllyttää ajastimet — vähennyslaskuri jäi silloin
@@ -4671,6 +4840,12 @@ async function ptFinishSession(){
       sets:ex.sets.filter(s=>ptNum(s.w)!=null||ptNum(s.r)!=null).map(s=>({w:ptNum(s.w),r:ptNum(s.r)}))}))
       .filter(ex=>ex.sets.length)};
   if(!entry.exercises.length){toast('Kirjaa vähintään yksi sarja ennen tallennusta');return}
+  // Lihasryhmät talteen merkintään: ohjelmapäivän ryhmät jos treeni oli
+  // ohjelmasta, muuten liikkeiden nimistä. Merkintä kantaa ryhmänsä itse,
+  // jotta palautuminen lasketaan oikein vaikka ohjelma vaihtuisi.
+  const day=((pt.program&&pt.program.days)||[]).find(d=>d.name===ptSession.dayName);
+  entry.groups=(day&&day.groups&&day.groups.length)?day.groups.slice():ptGuessGroups(entry.exercises.map(e=>e.name));
+  if(ptSession.free){entry.free=true;entry.dayName='Vapaa · '+(entry.groups.length?entry.groups.join(', '):'sali')}
   pt.log.push(entry);
   ptSession=null;ptStopRest();ptSaveSession();
   await ptSave();sSave();
@@ -4736,6 +4911,20 @@ async function ptLogWeight(){
   await ptSave();sSave();renderPt();
   await ptRefreshMealsIfStale();
 }
+/* Omat aiemmat kirjaukset arvion viitteeksi — sama lista kuin botissa
+   (tgRuokaViite). Sama rahka sai eri kerroilla eri luvut, ja päivän summa
+   heittelee jos sama ruoka arvioidaan joka kerta uudestaan. */
+function ptFoodRefText(){
+  const seen=new Set(),rivit=[];
+  for(let i=pt.food.length-1;i>=0&&rivit.length<40;i--){
+    const f=pt.food[i];const nimi=String(f&&(f.name||f.nimi)||'').trim();const k=nimi.toLowerCase();
+    if(!nimi||seen.has(k)||!(f.kcal>0))continue;
+    seen.add(k);
+    rivit.push('- '+nimi+': '+Math.round(f.kcal)+' kcal · '+Math.round(f.protein||0)+' P · '+Math.round(f.carbs||0)+' H · '+Math.round(f.fat||0)+' R');
+  }
+  if(!rivit.length)return'';
+  return '\n\nLASSIN AIEMMAT KIRJAUKSET (kcal · proteiini · hiilihydraatti · rasva). Kun hän syö samaa ruokaa, käytä NÄITÄ arvoja ja skaalaa vain määrän mukaan — älä arvioi samaa tuotetta joka kerta eri tavalla:\n'+rivit.join('\n');
+}
 async function ptLogFood(){
   const el=document.getElementById('ptFoodIn'),btn=document.getElementById('ptFoodBtn');
   const txt=(el&&el.value||'').trim();
@@ -4766,7 +4955,7 @@ TARKKUUS:
 
 Palauta VAIN JSON, ei selityksiä, ei koodiaitoja. Yksi rivi per raaka-aine ja
 paino mukaan nimeen:
-{"items":[{"name":"kaurapuuro 350 g (40 g hiutaleita)","kcal":300,"protein":11,"carbs":52,"fat":6}]}`;
+{"items":[{"name":"kaurapuuro 350 g (40 g hiutaleita)","kcal":300,"protein":11,"carbs":52,"fat":6}]}`+ptFoodRefText();
   // Kaksi yritystä: ensimmäinen normaalisti, toinen tiukennetulla ohjeella.
   // Malli lipsahtaa toisinaan selittämään JSONin ympärille, jolloin jäsennys
   // kaatuu — silloin kannattaa pyytää uudestaan eikä hylätä käyttäjän syötettä.

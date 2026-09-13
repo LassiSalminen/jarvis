@@ -3,7 +3,7 @@
 Puhu minulle suomeksi.
 
 ## Mikä tämä on
-Henkilökohtainen tekoälyassistentti Lassille (v7.9). Yksi yhtenäinen
+Henkilökohtainen tekoälyassistentti Lassille (v8.0). Yksi yhtenäinen
 käyttöliittymä: chat + HUD + henkilökohtainen tietopankki (PKB) + oppiminen
 + PT (treeni & ravinto).
 Tabletille (vanha Honor Android) ja muille laitteille, asennetaan PWA:na.
@@ -47,7 +47,69 @@ valitsee mallin, ja varamalliketju toimii kummallakin polulla.
 PIN kysytään laitteella ja elää vain localStoragessa — EI koskaan koodiin.
 `WORKER_URL` on koodissa (ei salaisuus).
 
-## Toiminnot (v7.9)
+## Toiminnot (v8.0)
+- **Botin ruokakirjaus: yksi arviointipolku** (`tgRuokaArvio`, `tgKirjaaRuoat`,
+  `tgRuokaViite`, `tgLouhi`): KV:n datasta näkyi että KAIKKI Telegram-kirjaukset
+  tulivat vapaasta tekstistä (`src: telegram-louhinta`), eivät `/ruoka`-komennolla
+  eivätkä kuvista — ja juuri se polku arvioi makrot Haikulla ilman viitearvoja.
+  Tulos: persikkarahka 520 kcal / 18 g prot (oikea ~290 / 40), metrilaku 28 g
+  proteiinia, tuorejuusto 18 g proteiinia. Nyt Haiku vain **tunnistaa** mitä
+  viestissä on ja arvio kulkee saman Sonnet-polun läpi kuin kuva ja `/ruoka`.
+  **Lassin omat aiemmat kirjaukset menevät promptiin** (40 viimeisintä nimeä
+  makroineen, sama `ptFoodRefText` myös sovelluksessa): sama rahka saa saman
+  luvun kuin viime viikolla. Johdonmukaisuus on tässä tärkeämpää kuin
+  täydellisyys, koska päivän vaje on summa.
+  **Kirjaus raaka-aine kerrallaan painoineen** ("kananmuna 3 kpl (165 g)"),
+  samassa muodossa kuin sovelluksen kirjaus — yhden rivin voi korjata tai
+  poistaa ilman että koko ateria menee uusiksi.
+  **HUOM järjestys käännettiin**: louhinta ajetaan ENNEN persoonan vastausta,
+  ei sen jälkeen. Aiemmin persoona arvioi kalorit itse vastauksessaan ja
+  louhinta kirjasi toiset luvut perään. Pelkkä kirjausviesti (`vain_kirjaus`)
+  saa vastaukseksi pelkän kuittauksen — persoonan monologi jokaisen aterian
+  perään on kohinaa. Kysymyksen sisältävä viesti saa kuittauksen JA vastauksen,
+  ja persoona näkee `JUURI KIRJATTU` -osiossa mitä tehtiin.
+  **Korjaus ja poisto sanomalla** ("kasvikset oli 200 g", "poista tonnikala"):
+  luokittelija saa päivän rivit numeroituna ja palauttaa `korjaus`/`poista`.
+  Korjaus arvioidaan uudestaan alkuperäisen rivin ja ohjeen perusteella ja
+  korvaa rivin samaan aikaan ja päivään. Aiemmin botti lupasi "kerro miten,
+  korjaan sen" mutta ei osannut — sama luokan vika kuin `/peru` aikanaan.
+  "Eilen söin…" kirjautuu eiliselle (`paiva`), ei enää hylätä.
+  Todennettu 8 tapauksella mockatulla Claudella (scratchpad/test_ruoka.mjs).
+- **Vapaa treeni** (`ptStartFree`, `ptAddExercise`, `ptRemoveExercise`,
+  `ptExerciseCandidates`): treeni alkaa tyhjästä ja liikkeet lisätään sitä
+  mukaa kun ne tehdään — vetopäivänä voi mennä laitteelle jota ohjelmassa ei
+  ole. Ehdokkaat tulevat ensin aiemmin tehdyistä liikkeistä, sitten ohjelmasta
+  ja liikepankista, ja ne suodattuvat kirjoitettaessa. Nimen pitää täsmätä:
+  painoehdotus ja kehityskäyrä seuraavat nimeä, ja "Ylätalja" ja "Ylätalja
+  edestä" olisivat kaksi eri liikettä. Sama lisäyspaneeli on myös
+  ohjelmatreenissä ("liike ohjelman ulkopuolelta") ja ✕ poistaa liikkeen
+  treenistä. Ei mallikutsua, toimii salin kellarissa.
+  **Merkintä kantaa lihasryhmänsä itse** (`entry.groups`, `ptGuessGroups`):
+  ohjelmapäivän ryhmät jos treeni oli ohjelmasta, muuten liikkeiden nimistä.
+  Ilman tätä eilinen vapaa selkätreeni näyttäisi siltä kuin selkä olisi
+  levännyt viikon, ja suositus ohjaisi selälle uudestaan. `ptGroupRest` lukee
+  merkinnän ryhmät ennen ohjelmapäivän ryhmiä, ja `ptNextDayIdx` ohittaa
+  vapaat treenit — ne eivät siirrä kiertoa.
+  **HUOM ryhmähaun järjestys**: "punnerrus" on rintaa vain jos se ei ole
+  pysty- tai ojentajapunnerrus, ja `talja` yksin ei ole selkää — "Hauiskääntö
+  taljassa" ja "Ojentajapunnerrus taljassa" osuivat selkään. Vain
+  ylätalja/alatalja/soutu/veto lasketaan selkään.
+- **Ohjelma oppii treeneistä** (`ptLogToDay`, `ptBuildFromLog`, `ptBuildSys`):
+  kaksi tapaa. (1) 📋 OHJELMAPÄIVÄKSI tekee tehdystä treenistä ohjelmapäivän
+  sellaisenaan ilman mallia: sarjat = tehdyt, toistohaarukka = toteutunut
+  (8–12 jos kaikki osuivat siihen), ryhmät nimistä, vanhan liikkeen lepoaika
+  ja vinkki säilyvät. Korvaa valitun päivän tai lisää uuden. (2) ⟳ PÄIVITÄ
+  TREENIEN MUKAAN antaa valmentajan muokata koko ohjelmaa: kulkee saman
+  kokoamisnäkymän läpi kuin uusi ohjelma (luonnos = nykyinen ohjelma,
+  kommentit, hyväksyntä), joten epäonnistunut kutsu jättää nykyisen ohjelman
+  ennalleen. `ptBuildSys` saa nyt AINA treenilokin (8 viimeisintä, vapaat
+  merkittynä "Lassin oma valinta"): aiemmin uusi ohjelma ei tiennyt mitään
+  tehdyistä treeneistä. Prompt vaatii samat nimet täsmälleen, koska
+  painohistoria seuraa nimeä.
+  Vapaan treenin jälkeen TÄNÄÄN tarjoaa molemmat (`ptFreeHintHtml`, EI NYT
+  piilottaa). `ptRecommendDay`in perustelu nimeää vain ne ryhmät jotka
+  oikeasti olivat kuormituksessa — koko päivän lista väitti että hauis oli
+  töissä vaikka vain selkä oli.
 - **Varaohjelma ilman mallia** (`ptVaraOhjelma`, `PT_PANKKI`): jos Claude ei
   vastaa, ohjelma kootaan liikepankista esitietojen mukaan. Ilman tätä
   epäonnistunut mallikutsu tarkoitti ettei ohjelmaa saanut lainkaan — ja se
