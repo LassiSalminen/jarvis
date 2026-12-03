@@ -934,6 +934,7 @@ main{flex:1;display:grid;grid-template-columns:220px 1fr 220px;gap:12px;padding:
       </div>
       <div class="chips" id="chatChips">
         <button class="chip" data-q="Mikä on tilannekuvani — mitä minulla on käynnissä ja mitä kannattaisi tehdä seuraavaksi?">◈ TILANNE</button>
+        <button class="chip" data-q="Mikä tämä järjestelmä on ja missä mennään? Kerro lyhyesti mitä tämä sovellus osaa ja mitä osia siinä on, sitten tilanne juuri nyt ja lopuksi se mitä en ole vielä ottanut käyttöön.">◉ MIKÄ TÄMÄ ON</button>
         <button class="chip" data-q="Anna treenisuositus tämän päivän Garmin-datan perusteella.">⚡ TREENI</button>
         <button class="chip" data-q="Millainen sää on tänään ja lähipäivinä? Mitä kannattaa huomioida?">☂ SÄÄ</button>
         <button class="chip" data-q="Milloin sähkö on halvimmillaan seuraavan vuorokauden aikana ja mitä sillä kannattaa ajoittaa?">↯ SÄHKÖ</button>
@@ -2453,10 +2454,146 @@ function findRelevantWiki(text,limit=3){
   return scored.slice(0,limit).map(s=>s.w);
 }
 
+/* ===== MIKÄ TÄMÄ JÄRJESTELMÄ ON JA MISSÄ MENNÄÄN =====
+   Chat tiesi kaiken Lassista mutta ei mitään itsestään: se osasi kertoa viime
+   treenin painot mutta ei sitä mihin nappiin painetaan, mitä sovellus osaa tai
+   mikä on kesken. "Mikä tää on ja missä mennään" on silti tavallisimpia
+   kysymyksiä — varsinkin kun edellisestä käyttökerrasta on aikaa.
+   Kuvaus on KAHDESSA OSASSA tarkoituksella: lyhyt kulkee joka viestissä (~90
+   tokenia) jotta persoona ei koskaan väitä olevansa jotain muuta tai keksi
+   toimintoja joita ei ole, pitkä vain kun kysymys koskee järjestelmää itseään.
+   500 tokenia joka promptissa siitä mitä kysytään kerran kuussa olisi huonoa
+   kauppaa, ja konteksti on jo valmiiksi iso.
+   Tilannekatsaus lasketaan oikeasta datasta eikä kirjoiteta käsin: käsin
+   kirjoitettu "missä mennään" vanhenee viikossa eikä kukaan huomaa. */
+const SYS_LYHYT =
+  'TÄMÄ JÄRJESTELMÄ: olet osa Lassin itse rakentamaa assistenttia. Välilehdet: '
+  +'HUD (etusivu), CHAT (sinä), TIETO (tietopankki = pitkä muistisi), OPPI (kertaus '
+  +'ja luennot), TREENI (ohjelma, treenipäiväkirja, ravinto), UUTISET, SIJOITUS, INFO '
+  +'(asetukset). Telegram-botti on sama assistentti ja lukee samaa muistia. '
+  +'Kun Lassi kysyy miten jokin tehdään, kerro välilehti ja napin nimi — äläkä '
+  +'koskaan keksi toimintoa jota ei ole alla mainittu. Kalenteria, sähköpostia, '
+  +'kodinohjausta tai maksamista ei ole, etkä voi lähettää viestejä kenellekään '
+  +'muulle kuin Lassille Telegramissa.';
+
+const SYS_PITKA =
+`MITÄ TÄMÄ ON
+Lassin oma tekoälyassistentti, jonka hän on rakentanut itse. Selaimessa toimiva
+sovellus (asennettu puhelimeen ja tablettiin), joka puhuu Cloudflare-palvelimen
+kautta Claudelle. Muisti on palvelimella, joten kaikki laitteet näkevät saman.
+Kaksi persoonaa: U.L.T.R.O.N. (oletus, kylmä ja ylimielinen) ja J.A.R.V.I.S.
+(kohtelias) — vaihdetaan yläpalkin napista.
+
+MITÄ OSISSA ON
+- CHAT: tämä keskustelu. Pikanapit TILANNE, TREENI, SÄÄ, SÄHKÖ, UUTISET ja
+  MIKÄ TÄMÄ ON. 🗑 TYHJENNÄ tyhjentää vain ruudun, päivän muisti säilyy.
+  Keskustelu nollautuu itsestään vuorokauden vaihtuessa.
+- TIETO (tietopankki): pitkä muisti. Sivut syntyvät pääosin itsestään: joka yö
+  klo 23 palvelin kokoaa päivästä päiväkirjasivun ja poimii keskusteluista sen
+  mikä kannattaa muistaa. Lassin ei tarvitse järjestellä mitään. Raakaa tekstiä,
+  tiedostoja ja kuvia voi myös kaataa sisään, jolloin ne jäsennetään sivuiksi.
+- OPPI: kertauskortit SM-2-algoritmilla ja päiväputki.
+- LUENNOT: Claude kirjoittaa valitusta aiheesta luennon, joka luetaan ääneen ja
+  ladataan laitteelle offline-kuunteluun. Luennosta saa kertauskortit ❓-napista.
+- TREENI: neljä alavälilehteä.
+  · TÄNÄÄN — päivän suositus, ALOITA TREENI, ⚡ VAPAA (treeni tyhjästä, liikkeet
+    lisätään sitä mukaa kun ne tehdään).
+  · OHJELMA — ohjelma, ⟳ UUSI OHJELMA (kootaan yhdessä keskustellen),
+    ⟳ PÄIVITÄ TREENIEN MUKAAN (valmentaja muokkaa ohjelmaa toteutuneen mukaan).
+  · RUOKA — ⊕ KIRJAA (kirjoita arkikielellä, Claude arvioi makrot) ja
+    🍽 RUOKAVALIO (ateriaehdotukset grammoineen).
+  · KEHITYS — painojen kehitys, ravintohistoria, treenihistoria.
+  Painoehdotukset tulevat edellisestä kerrasta automaattisesti. Garmin-kello
+  tuo lenkit, unen ja palautumisen; kellon salitreeni liitetään kirjattuun
+  treeniin itsestään, ja kirjaamattomasta tulee muistutus TÄNÄÄN-näkymään.
+- UUTISET: haetaan ja suodatetaan kiinnostusten mukaan.
+- SIJOITUS: salkun seuranta. EI sijoitusneuvontaa.
+- INFO: Telegramin kytkentä, ajastusten testaus, sijainti, varmuuskopio, PIN.
+
+TELEGRAM-BOTTI
+Sama assistentti puhelimessa. Sille voi puhua ääniviestillä, lähettää kuvan
+lautasesta (kirjaa aterian) tai kirjoittaa vapaasti. Kirjaa ruoat ja painot
+puheesta itse ja kertoo aina mitä kirjasi; korjaus onnistuu sanomalla
+("se oli 200 g", "poista tonnikala"). Lähettää aamubriiffin klo 7, muistutukset
+ruoasta, proteiinista ja treenistä, kysyy itse jotain klo 14 ja iltakyselyn 21.
+Muistutus tulee vain kun sillä on asiaa.
+
+MITÄ EI OLE
+Ei kalenteria, ei sähköpostia, ei kodinohjausta, ei maksuja. Et voi soittaa
+puheluita etkä lähettää viestejä muille kuin Lassille Telegramissa.`;
+
+/* Kaksi eri liipaisinta tarkoituksella. Käyttöohje (2600 merkkiä) liitetään
+   vain kun kysymys koskee järjestelmää itseään; tilannekatsaus (~400 merkkiä)
+   myös silloin kun Lassi kysyy tilannetta tai mitä kannattaisi tehdä — juuri
+   siihen kuuluu tieto siitä mikä on jäänyt käyttöönottamatta, mutta ei koko
+   käyttöohje. Molemmat ovat väljiä: turha liitos maksaa tokeneita, puuttuva
+   liitos tuottaa vastauksen jossa malli arvaa sovelluksen toiminnot väärin. */
+const SYS_RE = /sovellu|järjestelm|jarvis|ultron|ominaisuu|välileh|näkym|painike|nappi|mitä kaikkea|osaatko|mitä osaa|mitä \S+ osaa|mihin pysty|mihin \S+ pysty|mikä tä|mikä sinä|kuka sinä|miten tä|miten sinä|rakennet|rakensi|tietopank|telegram|botti|mitä varten/i;
+const SYS_TILA_RE = /tilanne|tilannekuva|missä menn|yhteenveto|kokonaisku|kannatta\w* tehdä|seuraavaksi|en muista|pitkästä aikaa/i;
+
+/* Tilannekatsaus oikeasta datasta. "Mitä puuttuu" on tässä se arvokkain osa:
+   käyttämätön toiminto on huonompi kuin puuttuva toiminto, koska siitä ei
+   tiedä kukaan. */
+function sysTila(){
+  const r=[];
+  const pv=d=>{const n=ptDaysBetween(d,ptToday());return n===0?'tänään':n===1?'eilen':n+' pv sitten'};
+  r.push('Sovelluksen versio '+VERSION+'.');
+
+  const paivat=wiki.filter(w=>/^paiva-/.test(w.id)).map(w=>w.id.slice(6)).sort();
+  r.push('Tietopankissa '+wiki.length+' sivua'+(paivat.length
+    ? ', uusin päiväkirja '+ptFmtDate(paivat[paivat.length-1])+' ('+pv(paivat[paivat.length-1])+')'
+    : ', ei vielä päiväkirjasivuja')+'.');
+
+  if(pt){
+    if(pt.program){
+      const pvt=(pt.profile&&pt.profile.gymDayNames)||[];
+      r.push('Treeniohjelma: '+pt.program.name+', '+((pt.program.days||[]).length)+' päivää'
+        +(pvt.length?' ('+pvt.join(', ')+')':'')+'.');
+    }else r.push('Treeniohjelmaa EI ole koottu.');
+    const tauko=ptDaysSinceWorkout();
+    r.push('Treenejä kirjattu '+pt.log.length+', tällä viikolla '+ptWeekCount()
+      +'/'+((pt.profile&&(pt.profile.gymDays||pt.profile.days))||3)
+      +(tauko==null?'':', edellisestä '+(tauko===0?'tänään':tauko+' pv'))+'.');
+    const f=ptFoodSum();
+    if(pt.targets)r.push('Ravintotavoite '+pt.targets.kcal+' kcal / '+pt.targets.protein
+      +' g proteiinia. Tänään kirjattu '+Math.round(f.kcal)+' kcal, '+Math.round(f.protein)+' g.');
+    const w=pt.weights[pt.weights.length-1],tr=ptTrendWeight();
+    if(w)r.push('Paino '+w.kg+' kg ('+pv(w.date)+')'+(tr&&Math.abs(tr-w.kg)>0.2?', trendi '+tr.toFixed(1)+' kg':'')
+      +((pt.profile&&pt.profile.goalWeight)?', tavoite '+pt.profile.goalWeight+' kg':'')+'.');
+  }
+
+  const due=(typeof dueTopics==='function')?dueTopics().length:0;
+  if(learnData&&learnData.topics)r.push('Oppi: '+learnData.topics.length+' aihetta, '
+    +(due?(due===1?'1 kertaus odottaa':due+' kertausta odottaa'):'ei kertauksia juuri nyt')
+    +(learnData.streak?', putki '+learnData.streak+' pv':'')+'.');
+  if(Array.isArray(lectures))r.push('Luentoja '+lectures.length+' kpl.');
+  if(Array.isArray(portfolio)&&portfolio.length)r.push('Salkussa '+portfolio.length+' riviä.');
+  if(garminData)r.push('Garmin synkattu '+(garminAgeText()||'?')+'.');
+
+  // Mitä on jäänyt kesken. Tämä on se mitä "missä mennään" oikeasti tarkoittaa.
+  const puuttuu=[];
+  if(!pt||!pt.profile||!pt.profile.weight)puuttuu.push('PT-perustiedot (TREENI → RUOKA → perustiedot)');
+  if(!pt||!pt.program)puuttuu.push('treeniohjelma (TREENI → TÄNÄÄN → KOOTAAN OHJELMA)');
+  if(!pt||!pt.meals)puuttuu.push('ruokavalio (TREENI → RUOKA → RUOKAVALIO)');
+  if(!GEO.paikka)puuttuu.push('sijainti sään ja sähkön hakuun (INFO → SIJAINTI)');
+  if(!garminData)puuttuu.push('Garmin-synkkaus');
+  if(puuttuu.length)r.push('EI VIELÄ KÄYTÖSSÄ: '+puuttuu.join('; ')+'.');
+
+  return r.join('\n');
+}
+
 function buildContext(text){
   const now=Date.now();
   const DAY=86400000;
   const lines=[];
+
+  // Mitä tämä järjestelmä on. Lyhyt kuvaus kulkee aina mukana, jottei persoona
+  // keksi toimintoja joita ei ole; pitkä kuvaus ja tilannekatsaus vain kun
+  // kysymys koskee järjestelmää itseään.
+  lines.push(SYS_LYHYT);
+  const sysKys=SYS_RE.test(text||'');
+  if(sysKys)lines.push(SYS_PITKA);
+  if(sysKys||SYS_TILA_RE.test(text||''))lines.push('MISSÄ MENNÄÄN JUURI NYT:\n'+sysTila());
 
   // Keskustelun alkuosa tiivistelmänä: viestiketjussa kulkee vain viimeiset
   // CHAT_WINDOW viestiä, joten ilman tätä aiemmin sovittu katoaisi kesken

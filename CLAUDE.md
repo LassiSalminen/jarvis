@@ -48,6 +48,37 @@ PIN kysytään laitteella ja elää vain localStoragessa — EI koskaan koodiin.
 `WORKER_URL` on koodissa (ei salaisuus).
 
 ## Toiminnot (v8.0)
+- **Chat tietää mikä tämä on ja missä mennään** (`SYS_LYHYT`, `SYS_PITKA`,
+  `sysTila`, `SYS_RE`, `SYS_TILA_RE`): chat tiesi kaiken Lassista mutta ei
+  mitään itsestään — se osasi kertoa viime treenin painot mutta ei sitä mihin
+  nappiin painetaan, mitä sovellus osaa tai mikä on kesken. Persoona myös
+  **keksi toimintoja joita ei ole**, mikä on pahempi kuin "en tiedä": sitä
+  lähtee etsimään.
+  Kuvaus on **kahdessa osassa tarkoituksella**. Lyhyt (~90 tokenia) kulkee
+  JOKAISESSA viestissä: välilehtien nimet ja nimenomainen lause siitä mitä ei
+  ole (kalenteri, sähköposti, kodinohjaus, maksut). Juuri se lause vastaa
+  kysymykseen "onko sulla kalenteria", joka ei osu mihinkään liipaisimeen.
+  Pitkä käyttöohje (~2600 merkkiä) liitetään vain kun kysymys koskee
+  järjestelmää itseään — 500 tokenia joka promptissa siitä mitä kysytään
+  kerran kuussa olisi huonoa kauppaa, ja konteksti on jo valmiiksi iso.
+  **Tilannekatsaus lasketaan oikeasta datasta** (`sysTila`), ei kirjoiteta
+  käsin: käsin kirjoitettu "missä mennään" vanhenee viikossa eikä kukaan
+  huomaa. Mukana versio, tietopankin koko ja uusin päiväkirja, ohjelma,
+  treenit ja viikon tilanne, ravintotavoite ja tänään syöty, paino + trendi +
+  tavoite, Oppi, luennot, salkku ja Garminin tuoreus.
+  **Arvokkain osa on `EI VIELÄ KÄYTÖSSÄ`**: käyttämätön toiminto on huonompi
+  kuin puuttuva toiminto, koska siitä ei tiedä kukaan. Lista kertoo myös
+  polun ("TREENI → RUOKA → perustiedot").
+  **Kaksi erillistä liipaisinta**: `SYS_RE` (järjestelmäkysymys) tuo
+  käyttöohjeen JA tilanteen, `SYS_TILA_RE` (tilanne, yhteenveto, "mitä
+  kannattaisi tehdä", "en muista", "pitkästä aikaa") tuo pelkän tilanteen.
+  Yhdellä liipaisimella tilannekysymys olisi raahannut mukanaan koko
+  käyttöohjeen. **HUOM `kannatta\w* tehdä`** eikä `mitä kannatta`: SÄÄ-chipin
+  "mitä kannattaa huomioida" osui muuten joka kerta.
+  Chip **◉ MIKÄ TÄMÄ ON on toisena** eikä viimeisenä: `.chips` on
+  vaakavieritettävä rivi, ja juuri se joka ei muista mikä sovellus on, ei myöskään
+  vieritä riviä oikealle. Mitattu 375 px leveydellä — chip päättyy 229 px:ään.
+  Sama kuvaus on workerissa `tgKonteksti`issa, jotta botti vastaa samoin.
 - **Kellon salitreenit ja treeniloki yhteen** (`ptLinkGarmin`, `ptGarminGym`,
   `ptGarminUnlogged`, `ptStartFree(date,key)`): Epix mittaa keston, kulutuksen
   ja sykkeen, JARVIS tietää sarjat ja painot — kumpikaan ei yksin ole koko
